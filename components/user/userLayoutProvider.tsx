@@ -33,7 +33,7 @@ import {  usePathname, useRouter } from "next/navigation"
 import { getSession } from "@/lib/getSession"
 import RefreshToken from "../refreshToken"
 import fetcher from "@/lib/fetcher"
-import useSWR, { mutate } from 'swr'
+import useSWR from 'swr'
 import handleLogout from "@/lib/handleLogout"
 
 const { Sider, Content, Header } = Layout
@@ -182,7 +182,7 @@ const UserLayoutProvider = ({ children }: { children: ReactNode }) =>  {
   const RefreshIntervalMs = 6 * 60 * 1000
   const router = useRouter()
 
-const { error } = useSWR('/user/refresh-token', fetcher, {
+useSWR('/user/refresh-token', fetcher, {
   refreshInterval: RefreshIntervalMs,
   revalidateOnFocus: false,
   refreshWhenHidden: false,
@@ -190,24 +190,11 @@ const { error } = useSWR('/user/refresh-token', fetcher, {
   shouldRetryOnError: false,
 });
 
-  const logoutUser = async()=>{
-    await handleLogout()
-    mutate(() => true, undefined, { revalidate: false })
-  }
-
   const logoutUserbtn = async()=>{
     await handleLogout()
     router.replace('/login')
     return
   }
-
-  useEffect(() => {
-    if (error) {
-      logoutUser()
-      router.replace('/login')
-      return
-    }
-  }, [error, router])
 
   useEffect(() => {
 

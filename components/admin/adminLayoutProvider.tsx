@@ -31,7 +31,7 @@ import {
 import Logo from "../logo"
 import { usePathname } from "next/navigation"
 import handleLogout from "@/lib/handleLogout"
-import useSWR, { mutate } from "swr"
+import useSWR from "swr"
 import { getSession } from "@/lib/getSession"
 import { useRouter } from "next/navigation"
 import fetcher from "@/lib/fetcher"
@@ -154,28 +154,15 @@ const AdminLayoutProvider = ({ children }: { children: ReactNode }) => {
   const router = useRouter()
 
 
-  const { error} = useSWR('/user/refresh-token', fetcher, {
+  useSWR('/user/refresh-token', fetcher, {
     refreshInterval: RefreshIntervalMs, shouldRetryOnError: false
   })
-
-  const logoutUser = async()=>{
-    await handleLogout()
-    mutate(() => true, undefined, { revalidate: false })
-  }
 
   const logoutUserbtn = async()=>{
     await handleLogout()
     router.replace('/login')
     return
   }
-
-  useEffect(() => {
-  if (error) {
-    logoutUser()
-    router.replace('/login')
-    return
-  }
-  }, [error, router])
 
   useEffect(() => {
     const fetchSession = async () => {

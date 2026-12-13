@@ -113,7 +113,7 @@ const LoginPage = () => {
               </Form.Item>
 
               <div className="flex items-center justify-between mb-6">
-                <Form.Item name="remember" valuePropName="checked" noStyle>
+                <Form.Item name="rememberMe" valuePropName="checked" noStyle>
                   <Checkbox className="text-sm">Remember me</Checkbox>
                 </Form.Item>
                 <Link href="/forgot-password" className="text-sm font-medium text-primary hover:underline">
