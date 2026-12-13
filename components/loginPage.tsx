@@ -16,6 +16,7 @@ import { useRouter } from "next/navigation";
 interface ValuesInterface {
   email: string,
   password: true,
+  rememberMe?: boolean,
 }
 
 const LoginPage = () => {
@@ -28,7 +29,8 @@ const LoginPage = () => {
       setLoading(true)
       const payload = {
         email: values.email,
-        password: values.password
+        password: values.password,
+        rememberMe: !!values.rememberMe
       }
       const {data} = await httpRequest.post('/user/login', payload)
       message.success(data.message||"Logging in success.!");

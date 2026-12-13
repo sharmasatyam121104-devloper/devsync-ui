@@ -3,7 +3,8 @@
 import React from "react";
 import useSWR from "swr";
 import fetcher from "@/lib/fetcher";
-import { Skeleton, Result } from "antd";
+import { Result } from "antd";
+import PageSkeleton from "@/components/PageSkeleton";
 
 interface User {
   _id: string;
@@ -38,7 +39,7 @@ interface Issue {
 const ActiveIssues = () => {
   const { data, isLoading, error } = useSWR<Issue[]>("/issue/active-issue", fetcher);
 
-  if (isLoading) return <Skeleton active />;
+  if (isLoading) return <PageSkeleton />;
   if (error)
     return (
       <Result

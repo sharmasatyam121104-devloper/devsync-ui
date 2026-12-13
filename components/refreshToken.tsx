@@ -16,7 +16,7 @@ const RefreshToken = () => {
       catch (error) {
         return clientCatchError(error)
       }
-    }, 390000) // 6.5min
+    }, 6 * 60 * 1000) // refresh the access token every 6 minutes
 
     return () => clearInterval(interval)
 

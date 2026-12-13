@@ -12,7 +12,8 @@ import { ChevronDown, Plus } from "lucide-react";
 import useSWR, { mutate } from "swr";
 import fetcher from "@/lib/fetcher";
 import { useState } from "react";
-import { Form, Input, Modal, Button as Antbtn, message, Divider, Tooltip, Skeleton, Result } from "antd";
+import { Form, Input, Modal, Button as Antbtn, message, Divider, Tooltip, Result } from "antd";
+import PageSkeleton from "@/components/PageSkeleton";
 import clientCatchError from "@/lib/clientCatchError";
 import httpRequest from "@/lib/http";
 
@@ -111,7 +112,7 @@ const MyIssues = () => {
   }
 
   if(isLoading){
-    return <Skeleton active/>
+    return <PageSkeleton />
   }
 
   if(error){

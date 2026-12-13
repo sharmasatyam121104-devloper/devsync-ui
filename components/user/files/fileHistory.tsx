@@ -4,7 +4,8 @@ import React from "react";
 import useSWR from "swr";
 import fetcher from "@/lib/fetcher";
 import { Card, CardContent } from "@/components/ui/card";
-import { Skeleton, Result, message } from "antd";
+import { Result, message } from "antd";
+import PageSkeleton from "@/components/PageSkeleton";
 import { Download } from "lucide-react";
 import httpRequest from "@/lib/http";
 import clientCatchError from "@/lib/clientCatchError";
@@ -41,7 +42,7 @@ const FileHistory = () => {
     }
   };
 
-  if (isLoading) return <Skeleton active />;
+  if (isLoading) return <PageSkeleton />;
   if (error) return <Result status="error" title="Failed to fetch file history" subTitle={error.message} />;
 
   return (

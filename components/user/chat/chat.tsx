@@ -2,7 +2,8 @@
 
 import React from 'react';
 import useSWR from 'swr';
-import { Skeleton, Button, Result } from 'antd';
+import { Button, Result } from 'antd';
+import PageSkeleton from '@/components/PageSkeleton';
 import fetcher from '@/lib/fetcher';
 import { useRouter } from 'next/navigation';
 
@@ -40,7 +41,7 @@ const Chat: React.FC = () => {
   };
 
   if(isLoading){
-    return <Skeleton active/>
+    return <PageSkeleton />
   }
 
   if(error){

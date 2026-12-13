@@ -2,7 +2,8 @@
 import React, { useEffect, useState } from "react";
 import httpRequest from "@/lib/http";
 import clientCatchError from "@/lib/clientCatchError";
-import { Skeleton, Result, Button } from "antd";
+import { Result, Button } from "antd";
+import PageSkeleton from "@/components/PageSkeleton";
 import { UserCircle2 } from "lucide-react"; 
 
 export interface UserInterface extends Document {
@@ -42,7 +43,7 @@ const Profile: React.FC = () => {
     fetchUser();
   }, []);
 
-  if (loading) return <Skeleton active />;
+  if (loading) return <PageSkeleton />;
 
   if (error)
     return (

@@ -95,7 +95,7 @@ const AllProjects = () => {
   const handleChageStatus = async(projectId: string)=>{
     try {
       setLoading(true)
-      await httpRequest.get(`/project/${projectId}/change-status`)
+      await httpRequest.patch(`/project/${projectId}/change-status`)
       mutate('/project')
       message.success('Project status change successfully.')
       

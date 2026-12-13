@@ -3,7 +3,7 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import { Form, Input, Button as AntButton, message, Checkbox } from "antd";
-import { Mail, Lock, User, ArrowLeft, ShieldCheck, Rocket } from "lucide-react";
+import { Mail, Lock, User, ArrowLeft, ShieldCheck, Rocket, MailWarning } from "lucide-react";
 
 // Shadcn Components
 import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter } from "@/components/ui/card";
@@ -24,6 +24,7 @@ const SignupPage = () => {
   const [step, setStep] = useState(1); // 1: Registration, 2: OTP Verification
   const [loading, setLoading] = useState(false);
   const [formData, setFormData] = useState({ name: "", email: "" });
+  const [resendLoading, setResendLoading] = useState(false);
   const router = useRouter()
 
 
@@ -38,7 +39,11 @@ const SignupPage = () => {
       }
       const {data} = await httpRequest.post('/user/signup', payload)
       setStep(2);
-      message.success( data.message || "Account created! Please verify your email.");
+      message.success(
+        (data.message || "Account created! Please verify your email.") +
+          " Not seeing it? Check your Spam / Junk folder.",
+        6
+      );
     } 
     catch (error) {
       return clientCatchError(error)
@@ -65,6 +70,22 @@ const SignupPage = () => {
     }
     finally {
       setLoading(false);
+    }
+  };
+
+  const onResendOtp = async () => {
+    try {
+      setResendLoading(true);
+      const { data } = await httpRequest.post('/user/resend-otp', { email: formData.email });
+      message.success(
+        (data.message || "OTP sent successfully.") +
+          " Not seeing it? Check your Spam / Junk folder.",
+        6
+      );
+    } catch (error) {
+      return clientCatchError(error);
+    } finally {
+      setResendLoading(false);
     }
   };
 
@@ -177,6 +198,12 @@ const SignupPage = () => {
                   Hi <span className="font-bold text-slate-900">{formData.name}</span>, we&apos;ve sent a 6-digit code to <br/>
                   <span className="font-medium text-primary">{formData.email}</span>
                 </CardDescription>
+                <div className="mt-3 flex justify-center">
+                  <p className="inline-flex items-center gap-1.5 rounded-md bg-amber-50 px-3 py-1.5 text-xs font-medium text-amber-700">
+                    <MailWarning className="h-3.5 w-3.5 shrink-0" />
+                    Not seeing it? Check your Spam / Junk folder.
+                  </p>
+                </div>
               </CardHeader>
 
               <CardContent className="pt-4">
@@ -206,7 +233,7 @@ const SignupPage = () => {
 
                   <div className="mt-6 text-center text-sm text-slate-500">
                     Didn&apos;t receive the code? 
-                    <button type="button" className="ml-1 text-primary font-bold hover:underline">Resend OTP</button>
+                    <button type="button" onClick={onResendOtp} disabled={resendLoading} className="ml-1 text-primary font-bold hover:underline disabled:opacity-50">{resendLoading ? "Sending..." : "Resend OTP"}</button>
                   </div>
                 </Form>
               </CardContent>

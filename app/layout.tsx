@@ -1,5 +1,6 @@
 
 import LayoutProvider from "@/components/layoutProvider";
+import AntdProvider from "@/components/AntdProvider";
 import "./globals.css";
 import { Metadata } from "next";
 
@@ -17,9 +18,11 @@ export default function RootLayout({
   return (
     <html lang="en">
       <body >
-        <LayoutProvider>
-          {children}
-        </LayoutProvider>
+        <AntdProvider>
+          <LayoutProvider>
+            {children}
+          </LayoutProvider>
+        </AntdProvider>
       </body>
     </html>
   );

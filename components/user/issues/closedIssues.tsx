@@ -3,7 +3,8 @@
 import React from "react";
 import useSWR from "swr";
 import fetcher from "@/lib/fetcher";
-import { Skeleton, Result, Divider } from "antd";
+import { Result, Divider } from "antd";
+import PageSkeleton from "@/components/PageSkeleton";
 import {
   DropdownMenu,
   DropdownMenuTrigger,
@@ -49,7 +50,7 @@ interface Issue {
 const ClosedIssues = () => {
   const { data, isLoading, error } = useSWR<Issue[]>("/issue/close-issue", fetcher);
 
-  if (isLoading) return <Skeleton active />;
+  if (isLoading) return <PageSkeleton />;
   if (error)
     return <Result status="error" title="Failed to fetch closed issues" subTitle={error.message} />;
 

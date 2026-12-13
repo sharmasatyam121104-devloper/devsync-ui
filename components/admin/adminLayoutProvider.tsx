@@ -2,7 +2,8 @@
 
 import { ReactNode,  useEffect, useState } from "react"
 import Link from "next/link"
-import { Layout, Menu, Skeleton, Tooltip, Button as AntButton } from "antd"
+import { Layout, Menu, Tooltip, Button as AntButton } from "antd"
+import PageSkeleton from "@/components/PageSkeleton"
 import {
   DashboardOutlined,
   FlagOutlined,
@@ -147,14 +148,14 @@ const menuItems = [
 
 const AdminLayoutProvider = ({ children }: { children: ReactNode }) => {
   const [collapsed, setCollapsed] = useState(false)
-  const [loading] = useState(false)
+  const [loading, setLoading] = useState(true)
   const pathname = usePathname()
-  const EightySecInMs = 80000
+  const RefreshIntervalMs = 6 * 60 * 1000
   const router = useRouter()
 
 
   const { error} = useSWR('/user/refresh-token', fetcher, {
-    refreshInterval: EightySecInMs, shouldRetryOnError: false
+    refreshInterval: RefreshIntervalMs, shouldRetryOnError: false
   })
 
   const logoutUser = async()=>{
@@ -193,7 +194,10 @@ const AdminLayoutProvider = ({ children }: { children: ReactNode }) => {
         } else {
           router.push("/login")
         }
+        return
       }
+
+      setLoading(false)
     }
     fetchSession()
 
@@ -201,7 +205,7 @@ const AdminLayoutProvider = ({ children }: { children: ReactNode }) => {
 
   if (loading) {
     return (
-      <Skeleton active />
+      <PageSkeleton fullScreen />
     )
   }
 

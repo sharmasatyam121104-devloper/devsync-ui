@@ -20,7 +20,8 @@ import {
 } from "lucide-react";
 
 import httpRequest from "@/lib/http";
-import { Result, Skeleton } from "antd";
+import { Result } from "antd";
+import PageSkeleton from "@/components/PageSkeleton";
 
 // ---------------- TYPES ----------------
 
@@ -103,7 +104,7 @@ const UserDashboard: React.FC = () => {
   );
 
   if (isLoading) {
-    return <div className="p-6"><Skeleton active/></div>;
+    return <PageSkeleton />;
   }
 
   if (error || !data) {

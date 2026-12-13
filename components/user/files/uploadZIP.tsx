@@ -2,7 +2,8 @@
 
 import React, { useState, useMemo } from "react";
 import { Card, CardContent } from "@/components/ui/card";
-import { Skeleton, Result, message, Input, Progress, Button, Alert } from "antd";
+import { Result, message, Input, Progress, Button, Alert } from "antd";
+import PageSkeleton from "@/components/PageSkeleton";
 import { CloudUploadOutlined, FileZipOutlined, LockOutlined } from "@ant-design/icons";
 import useSWR from "swr";
 import fetcher from "@/lib/fetcher";
@@ -81,7 +82,7 @@ const UploadZIP = () => {
     }
   };
 
-  if (isLoading) return <div className="p-20"><Skeleton active /></div>;
+  if (isLoading) return <PageSkeleton />;
   if (error) return <Result status="error" title="Data load nahi ho paya" />;
 
   return (

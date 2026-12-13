@@ -2,7 +2,8 @@
 
 import { ReactNode,  useEffect, useState } from "react"
 import Link from "next/link"
-import { Layout, Menu, Skeleton, Tooltip, Button as AntButton } from "antd"
+import { Layout, Menu, Tooltip, Button as AntButton } from "antd"
+import PageSkeleton from "@/components/PageSkeleton"
 import {
   DashboardOutlined,
   MenuUnfoldOutlined,
@@ -176,21 +177,18 @@ export interface Session {
 
 const UserLayoutProvider = ({ children }: { children: ReactNode }) =>  {
   const [collapsed, setCollapsed] = useState(false)
-  const [sessionData, setSessionData] = useState("")
-  const [loading] = useState(false)
+  const [loading, setLoading] = useState(true)
   const pathname = usePathname()
-  const EightMinInMs = 8 * 60 * 1000;
+  const RefreshIntervalMs = 6 * 60 * 1000
   const router = useRouter()
 
 const { error } = useSWR('/user/refresh-token', fetcher, {
-  refreshInterval: EightMinInMs,
+  refreshInterval: RefreshIntervalMs,
   revalidateOnFocus: false,
   refreshWhenHidden: false,
   refreshWhenOffline: false,
   shouldRetryOnError: false,
 });
-
-  console.log(sessionData);
 
   const logoutUser = async()=>{
     await handleLogout()
@@ -215,7 +213,6 @@ const { error } = useSWR('/user/refresh-token', fetcher, {
 
     const fetchSession = async () => {
         const data = await getSession()
-        setSessionData(data)
 
       if (!data) {
         // Not logged in → redirect to login
@@ -230,8 +227,10 @@ const { error } = useSWR('/user/refresh-token', fetcher, {
         } else {
           router.push("/login")
         }
+        return
       }
 
+      setLoading(false)
     }
 
     fetchSession()
@@ -241,7 +240,7 @@ const { error } = useSWR('/user/refresh-token', fetcher, {
 
   if (loading) {
     return (
-      <Skeleton active />
+      <PageSkeleton fullScreen />
     )
   }
 

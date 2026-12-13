@@ -32,7 +32,11 @@ const ForgotPassword = () => {
       await httpRequest.post('/user/forgot-password', values)
       setUserEmail(values.email);
       setStep(2);
-      message.success("OTP sent successfully to " + values.email);
+      message.success(
+        "OTP sent successfully to " + values.email +
+          ". Not seeing it? Check your Spam / Junk folder.",
+        6
+      );
     } 
     catch (error) {
       return clientCatchError(error)
