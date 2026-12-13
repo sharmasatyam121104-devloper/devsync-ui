@@ -2,12 +2,24 @@
 
 import { useEffect, useRef, useState } from "react"
 import { useParams, useRouter } from "next/navigation"
-import { Mic, MicOff, Video, VideoOff, PhoneOff, PhoneCall, Users } from "lucide-react"
-import { message } from "antd"
+import {
+  Mic,
+  MicOff,
+  Video,
+  VideoOff,
+  PhoneOff,
+  PhoneCall,
+  Users,
+  ScreenShare,
+  ScreenShareOff,
+} from "lucide-react"
+import { message, Modal } from "antd"
 import httpRequest from "@/lib/http"
 import { getSession } from "@/lib/getSession"
 import clientCatchError from "@/lib/clientCatchError"
 import socket from "@/lib/socketClient"
+
+type MeetingStatus = "UPCOMING" | "ONGOING" | "COMPLETED" | "CANCELLED"
 
 interface Session {
   id: string
@@ -26,6 +38,8 @@ interface Meeting {
   title: string
   description: string
   dateTime: string
+  status: MeetingStatus
+  canManage: boolean
   participants?: { _id: string; fullname: string; email: string }[]
 }
 
@@ -45,6 +59,14 @@ interface CandidatePayload {
   candidate: RTCIceCandidateInit
 }
 
+interface VideoTileProps {
+  stream: MediaStream | null | undefined
+  name: string
+  muted?: boolean
+  className?: string
+  onClick?: () => void
+}
+
 const MAX_USERS = 6
 
 const getIceServers = (): RTCIceServer[] => {
@@ -62,7 +84,7 @@ const getIceServers = (): RTCIceServer[] => {
   return servers
 }
 
-const RemoteVideo = ({ stream, name }: { stream?: MediaStream; name: string }) => {
+const VideoTile = ({ stream, name, muted = false, className = "", onClick }: VideoTileProps) => {
   const videoRef = useRef<HTMLVideoElement | null>(null)
 
   useEffect(() => {
@@ -72,8 +94,11 @@ const RemoteVideo = ({ stream, name }: { stream?: MediaStream; name: string }) =
   }, [stream])
 
   return (
-    <div className="relative aspect-video overflow-hidden rounded-2xl bg-gray-900">
-      <video ref={videoRef} autoPlay playsInline className="h-full w-full object-cover" />
+    <div
+      onClick={onClick}
+      className={`relative overflow-hidden rounded-2xl bg-gray-900 ${className}`}
+    >
+      <video ref={videoRef} autoPlay playsInline muted={muted} className="h-full w-full object-cover" />
       <span className="absolute bottom-2 left-2 rounded-lg bg-black/50 px-2 py-1 text-xs text-white">
         {name}
       </span>
@@ -91,13 +116,18 @@ const GroupVideoCall = () => {
   const [loadError, setLoadError] = useState("")
   const [members, setMembers] = useState<PeerInfo[]>([])
   const [remoteStreams, setRemoteStreams] = useState<Record<string, MediaStream>>({})
+  const [localStream, setLocalStream] = useState<MediaStream | null>(null)
+  const [shareStream, setShareStream] = useState<MediaStream | null>(null)
   const [joined, setJoined] = useState(false)
   const [micOn, setMicOn] = useState(true)
   const [cameraOn, setCameraOn] = useState(true)
+  const [sharingScreen, setSharingScreen] = useState(false)
+  const [mainId, setMainId] = useState("")
+  const [now, setNow] = useState(() => Date.now())
 
   const meRef = useRef<Session | null>(null)
-  const localVideoRef = useRef<HTMLVideoElement | null>(null)
   const localStreamRef = useRef<MediaStream | null>(null)
+  const screenTrackRef = useRef<MediaStreamTrack | null>(null)
   const peersRef = useRef<Record<string, RTCPeerConnection>>({})
   const pendingCandidatesRef = useRef<Record<string, RTCIceCandidateInit[]>>({})
 
@@ -128,10 +158,9 @@ const GroupVideoCall = () => {
   }, [meetingId])
 
   useEffect(() => {
-    if (joined && localVideoRef.current && localStreamRef.current) {
-      localVideoRef.current.srcObject = localStreamRef.current
-    }
-  }, [joined])
+    const timer = setInterval(() => setNow(Date.now()), 60000)
+    return () => clearInterval(timer)
+  }, [])
 
   useEffect(() => {
     const createPeer = (peerId: string) => {
@@ -144,9 +173,15 @@ const GroupVideoCall = () => {
         pendingCandidatesRef.current[peerId] = []
       }
 
-      const localStream = localStreamRef.current
-      if (localStream) {
-        localStream.getTracks().forEach((track) => pc.addTrack(track, localStream))
+      const local = localStreamRef.current
+      if (local) {
+        local.getTracks().forEach((track) => pc.addTrack(track, local))
+      }
+
+      const screenTrack = screenTrackRef.current
+      if (screenTrack) {
+        const sender = pc.getSenders().find((item) => item.track?.kind === "video")
+        sender?.replaceTrack(screenTrack)
       }
 
       pc.onicecandidate = (event) => {
@@ -247,6 +282,14 @@ const GroupVideoCall = () => {
       pendingCandidatesRef.current = {}
       localStreamRef.current?.getTracks().forEach((track) => track.stop())
       localStreamRef.current = null
+      if (screenTrackRef.current) {
+        screenTrackRef.current.onended = null
+        screenTrackRef.current.stop()
+        screenTrackRef.current = null
+      }
+      setLocalStream(null)
+      setShareStream(null)
+      setSharingScreen(false)
       setRemoteStreams({})
       setMembers([])
       setJoined(false)
@@ -274,6 +317,16 @@ const GroupVideoCall = () => {
       stopAll()
     }
 
+    const handleMeetingEnded = (payload: { status: string }) => {
+      message.info(
+        payload.status === "CANCELLED"
+          ? "Meeting was cancelled by the host."
+          : "Meeting has ended."
+      )
+      stopAll()
+      router.push("/user/meetings")
+    }
+
     socket.on("video-room-users", handleRoomUsers)
     socket.on("video-user-joined", handleUserJoined)
     socket.on("video-user-left", handleUserLeft)
@@ -281,6 +334,7 @@ const GroupVideoCall = () => {
     socket.on("video-answer", handleAnswer)
     socket.on("video-ice-candidate", handleCandidate)
     socket.on("video-room-full", handleRoomFull)
+    socket.on("video-meeting-ended", handleMeetingEnded)
 
     return () => {
       socket.off("video-room-users", handleRoomUsers)
@@ -290,8 +344,9 @@ const GroupVideoCall = () => {
       socket.off("video-answer", handleAnswer)
       socket.off("video-ice-candidate", handleCandidate)
       socket.off("video-room-full", handleRoomFull)
+      socket.off("video-meeting-ended", handleMeetingEnded)
     }
-  }, [meetingId])
+  }, [meetingId, router])
 
   useEffect(() => {
     return () => {
@@ -300,6 +355,11 @@ const GroupVideoCall = () => {
       peersRef.current = {}
       localStreamRef.current?.getTracks().forEach((track) => track.stop())
       localStreamRef.current = null
+      if (screenTrackRef.current) {
+        screenTrackRef.current.onended = null
+        screenTrackRef.current.stop()
+        screenTrackRef.current = null
+      }
     }
   }, [])
 
@@ -307,8 +367,10 @@ const GroupVideoCall = () => {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true })
       localStreamRef.current = stream
+      setLocalStream(stream)
       setMicOn(true)
       setCameraOn(true)
+      setMainId(meRef.current?.id || "")
       if (meRef.current) {
         setMembers([{ id: meRef.current.id, fullname: meRef.current.fullname }])
       }
@@ -325,9 +387,18 @@ const GroupVideoCall = () => {
     peersRef.current = {}
     localStreamRef.current?.getTracks().forEach((track) => track.stop())
     localStreamRef.current = null
+    if (screenTrackRef.current) {
+      screenTrackRef.current.onended = null
+      screenTrackRef.current.stop()
+      screenTrackRef.current = null
+    }
+    setLocalStream(null)
+    setShareStream(null)
+    setSharingScreen(false)
     setRemoteStreams({})
     setMembers([])
     setJoined(false)
+    setMainId("")
     router.push("/user/meetings")
   }
 
@@ -339,10 +410,73 @@ const GroupVideoCall = () => {
   }
 
   const toggleCamera = () => {
+    if (sharingScreen) return
     const track = localStreamRef.current?.getVideoTracks()[0]
     if (!track) return
     track.enabled = !track.enabled
     setCameraOn(track.enabled)
+  }
+
+  const startScreenShare = async () => {
+    try {
+      const stream = await navigator.mediaDevices.getDisplayMedia({ video: true })
+      const track = stream.getVideoTracks()[0]
+      if (!track) return
+
+      screenTrackRef.current = track
+      setShareStream(stream)
+      setSharingScreen(true)
+      track.onended = () => stopScreenShare()
+
+      Object.values(peersRef.current).forEach((pc) => {
+        const sender = pc.getSenders().find((item) => item.track?.kind === "video")
+        sender?.replaceTrack(track)
+      })
+    } catch (error) {
+      clientCatchError(error)
+    }
+  }
+
+  const stopScreenShare = () => {
+    const screenTrack = screenTrackRef.current
+    if (screenTrack) {
+      screenTrack.onended = null
+      screenTrack.stop()
+    }
+    screenTrackRef.current = null
+    setShareStream(null)
+    setSharingScreen(false)
+
+    const cameraTrack = localStreamRef.current?.getVideoTracks()[0] ?? null
+    Object.values(peersRef.current).forEach((pc) => {
+      const sender = pc.getSenders().find((item) => item.track?.kind === "video")
+      sender?.replaceTrack(cameraTrack)
+    })
+  }
+
+  const updateMeeting = async (status: "CANCELLED" | "COMPLETED") => {
+    try {
+      await httpRequest.patch(`/meeting/${meetingId}/status`, { status })
+      socket.emit("video-end-meeting", { roomId: meetingId, status })
+      message.success(status === "CANCELLED" ? "Meeting cancelled" : "Meeting marked as completed")
+      leaveCall()
+    } catch (error) {
+      clientCatchError(error)
+    }
+  }
+
+  const confirmMeetingAction = (status: "CANCELLED" | "COMPLETED") => {
+    const isCancel = status === "CANCELLED"
+
+    Modal.confirm({
+      title: isCancel ? "Cancel this meeting?" : "Mark as completed?",
+      content: isCancel
+        ? "Participants will be removed from the call and cannot join again."
+        : "The meeting will be closed and marked as completed.",
+      okText: isCancel ? "Cancel meeting" : "Mark completed",
+      okButtonProps: { danger: isCancel },
+      onOk: () => updateMeeting(status),
+    })
   }
 
   if (!meeting) {
@@ -367,6 +501,29 @@ const GroupVideoCall = () => {
     )
   }
 
+  if (meeting.status === "CANCELLED" || meeting.status === "COMPLETED") {
+    return (
+      <div className="flex h-[calc(100vh-64px)] flex-col items-center justify-center gap-4 bg-black px-6 text-center text-white">
+        <p className="text-lg font-semibold">
+          {meeting.status === "CANCELLED"
+            ? "This meeting has been cancelled."
+            : "This meeting has been completed."}
+        </p>
+        <button
+          onClick={() => router.push("/user/meetings")}
+          className="rounded-lg bg-white/10 px-4 py-2 text-sm hover:bg-white/20"
+        >
+          Back to meetings
+        </button>
+      </div>
+    )
+  }
+
+  const activeId = members.some((member) => member.id === mainId) ? mainId : members[0]?.id
+  const mainMember = members.find((member) => member.id === activeId) || members[0]
+  const thumbs = members.filter((member) => member.id !== mainMember?.id)
+  const canComplete = new Date(meeting.dateTime).getTime() <= now
+
   return (
     <div className="flex h-[calc(100vh-64px)] flex-col bg-black text-white">
       <div className="flex items-center justify-between border-b border-white/10 px-4 py-3">
@@ -376,6 +533,25 @@ const GroupVideoCall = () => {
             {members.length} / {MAX_USERS} in call
           </p>
         </div>
+
+        {meeting.canManage && (
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => confirmMeetingAction("CANCELLED")}
+              className="rounded-lg bg-white/10 px-3 py-2 text-xs hover:bg-white/20"
+            >
+              Cancel
+            </button>
+            <button
+              onClick={() => confirmMeetingAction("COMPLETED")}
+              disabled={!canComplete}
+              className="rounded-lg bg-white/10 px-3 py-2 text-xs hover:bg-white/20 disabled:opacity-40"
+            >
+              Complete
+            </button>
+          </div>
+        )}
+
         {joined && (
           <button
             onClick={leaveCall}
@@ -409,25 +585,36 @@ const GroupVideoCall = () => {
         </div>
       ) : (
         <>
-          <div className="flex-1 overflow-auto p-4">
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              <div className="relative aspect-video overflow-hidden rounded-2xl bg-gray-900">
-                <video ref={localVideoRef} autoPlay playsInline muted className="h-full w-full object-cover" />
-                <span className="absolute bottom-2 left-2 rounded-lg bg-black/50 px-2 py-1 text-xs text-white">
-                  {me?.fullname} (You)
-                </span>
-              </div>
+          <div className="min-h-0 flex-1 p-4">
+            {mainMember && (
+              <VideoTile
+                stream={
+                  mainMember.id === me?.id
+                    ? shareStream ?? localStream
+                    : remoteStreams[mainMember.id]
+                }
+                name={mainMember.id === me?.id ? `${mainMember.fullname} (You)` : mainMember.fullname}
+                muted={mainMember.id === me?.id}
+                className="h-full w-full"
+              />
+            )}
+          </div>
 
-              {members
-                .filter((member) => member.id !== me?.id)
-                .map((member) => (
-                  <RemoteVideo
-                    key={member.id}
-                    stream={remoteStreams[member.id]}
-                    name={member.fullname}
-                  />
-                ))}
-            </div>
+          <div className="flex gap-3 overflow-x-auto px-4 pb-2">
+            {thumbs.map((member) => (
+              <VideoTile
+                key={member.id}
+                stream={
+                  member.id === me?.id
+                    ? shareStream ?? localStream
+                    : remoteStreams[member.id]
+                }
+                name={member.id === me?.id ? `${member.fullname} (You)` : member.fullname}
+                muted={member.id === me?.id}
+                onClick={() => setMainId(member.id)}
+                className="aspect-video w-40 shrink-0 cursor-pointer hover:opacity-80"
+              />
+            ))}
           </div>
 
           <div className="flex items-center justify-center gap-4 border-t border-white/10 py-4">
@@ -440,9 +627,17 @@ const GroupVideoCall = () => {
 
             <button
               onClick={toggleCamera}
-              className={`rounded-full p-3 ${cameraOn ? "bg-white/10 hover:bg-white/20" : "bg-red-600 hover:bg-red-700"}`}
+              disabled={sharingScreen}
+              className={`rounded-full p-3 disabled:opacity-40 ${cameraOn ? "bg-white/10 hover:bg-white/20" : "bg-red-600 hover:bg-red-700"}`}
             >
               {cameraOn ? <Video size={20} /> : <VideoOff size={20} />}
+            </button>
+
+            <button
+              onClick={sharingScreen ? stopScreenShare : startScreenShare}
+              className={`rounded-full p-3 ${sharingScreen ? "bg-green-600 hover:bg-green-700" : "bg-white/10 hover:bg-white/20"}`}
+            >
+              {sharingScreen ? <ScreenShare size={20} /> : <ScreenShareOff size={20} />}
             </button>
 
             <button
