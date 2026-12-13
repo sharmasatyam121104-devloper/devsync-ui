@@ -160,8 +160,6 @@ const AdminLayoutProvider = ({ children }: { children: ReactNode }) => {
 
   const logoutUserbtn = async()=>{
     await handleLogout()
-    router.replace('/login')
-    return
   }
 
   useEffect(() => {

@@ -192,8 +192,6 @@ useSWR('/user/refresh-token', fetcher, {
 
   const logoutUserbtn = async()=>{
     await handleLogout()
-    router.replace('/login')
-    return
   }
 
   useEffect(() => {

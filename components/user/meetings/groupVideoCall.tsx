@@ -364,6 +364,11 @@ const GroupVideoCall = () => {
   }, [])
 
   const joinCall = async () => {
+    if (!navigator.mediaDevices?.getUserMedia) {
+      message.error("Camera/mic is not available. Open the site over https in Chrome or Safari.")
+      return
+    }
+
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true })
       localStreamRef.current = stream
@@ -377,6 +382,10 @@ const GroupVideoCall = () => {
       setJoined(true)
       socket.emit("join-video-room", meetingId)
     } catch (error) {
+      if (error instanceof DOMException && error.name === "NotAllowedError") {
+        message.error("Camera/mic blocked. Allow permissions from browser site settings and reload.")
+        return
+      }
       clientCatchError(error)
     }
   }
@@ -418,6 +427,11 @@ const GroupVideoCall = () => {
   }
 
   const startScreenShare = async () => {
+    if (typeof navigator.mediaDevices?.getDisplayMedia !== "function") {
+      message.info("Screen sharing is not supported on this device. Please use a desktop or laptop.")
+      return
+    }
+
     try {
       const stream = await navigator.mediaDevices.getDisplayMedia({ video: true })
       const track = stream.getVideoTracks()[0]

@@ -3,11 +3,11 @@ import httpRequest from "./http";
 
 const handleLogout = async() => {
     try {
-        const {data} = await httpRequest.get('/user/logout')
-        return data
+        await httpRequest.get('/user/logout')
+        window.location.replace('/login')
     } 
     catch (error) {
-        return clientCatchError(error)    
+        clientCatchError(error)    
     }
 }
 
