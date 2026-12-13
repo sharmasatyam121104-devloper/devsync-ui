@@ -1,10 +1,10 @@
-import ZigoVideoCall from '@/components/user/meetings/zigoVideoCall';
+import GroupVideoCall from '@/components/user/meetings/groupVideoCall';
 import React from 'react';
 
-const ZigoVideoCallRouter = () => {
+const VideoCallRouter = () => {
   return (
-    <ZigoVideoCall/>
+    <GroupVideoCall/>
   );
 }
 
-export default ZigoVideoCallRouter;
+export default VideoCallRouter;

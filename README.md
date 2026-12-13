@@ -49,7 +49,7 @@ Developer teams need one place to coordinate project work instead of juggling ta
 | Icons | Lucide React |
 | Data fetching | SWR 2 for reads, Axios for writes |
 | Real-time | `socket.io-client` |
-| Video | Zego UIKit Prebuilt; a separate raw WebRTC component using `RTCPeerConnection` is also present |
+| Video | Pure WebRTC mesh calls (max 6) with Socket.IO signaling; optional TURN relay |
 | Charts | Recharts |
 | Dates | dayjs, moment, date-fns |
 | Notifications | Ant Design `message`, Sonner |
@@ -188,7 +188,7 @@ Path alias: `@/*` maps to the frontend root (`tsconfig.json`).
 | `/user/files/history` | `fileHistory.tsx` | ZIP history with download links. |
 | `/user/meetings` | `upcomingMeetings.tsx` | Upcoming meetings and join buttons. |
 | `/user/meetings/create` | `scheduleMeeting.tsx` | Schedule a meeting for a project. |
-| `/user/meetings/join-meeting/[meetingId]` | `zigoVideoCall.tsx` | Zego group video call for a meeting. |
+| `/user/meetings/join-meeting/[meetingId]` | `groupVideoCall.tsx` | WebRTC group call (mesh, max 6) for a meeting. |
 | `/user/chat` | `chat.tsx` | Project picker for chat. |
 | `/user/chat/[projectId]` | `chatPage.tsx` | Persisted project chat + real-time updates. |
 | `/user/reports/create-report` | `craeteReport.tsx` | Report a project member. |
@@ -270,8 +270,9 @@ The S3 bucket must allow browser `PUT` from the frontend origin for uploads to s
 
 - `scheduleMeeting.tsx` loads projects, blocks past dates with dayjs, and posts `{ projectId, title, description, dateTime }` to `POST /meeting`.
 - `upcomingMeetings.tsx` reads `GET /meeting`; join is only shown when the API marks `joinEnabled`.
-- The join route uses `zigoVideoCall.tsx`, which reads `GET /meeting/:meetingId`, generates a Zego kit token from the app ID and server secret, and mounts `ZegoUIKitPrebuilt` in group-call mode.
-- `groupVideoCall.tsx` is an alternative raw WebRTC implementation using `RTCPeerConnection`, `stun:stun.l.google.com:19302`, and Socket.IO signaling (`register`, `join-room`, `offer`, `answer`, `candidate`). It is not currently wired into a route.
+- The join route uses `groupVideoCall.tsx`: it reads `GET /meeting/:meetingId`, joins a Socket.IO video room (`join-video-room`), and starts a peer-to-peer WebRTC mesh (max 6 people). The newest participant creates an offer to each existing participant; they answer.
+- Signaling events: `video-room-users`, `video-user-joined`, `video-user-left`, `video-offer`, `video-answer`, `video-ice-candidate`, and `video-room-full`. Media never passes through the server.
+- STUN defaults to `stun:stun.l.google.com:19302`. Set the `NEXT_PUBLIC_TURN_*` variables to add a TURN relay, which is needed for users behind strict NAT or firewalls.
 
 ### Reports
 
@@ -349,7 +350,7 @@ The singleton connects as soon as it is imported, before authentication is confi
 
 - Node.js 20.9+ (Next.js 16 requirement)
 - A running DevSync backend
-- A Zego account for video calls (if using the join-meeting page)
+- A TURN server for production video calls (recommended)
 
 ### Install
 
@@ -364,11 +365,11 @@ Create `.env` (or `.env.local`) in the frontend root:
 
 ```env
 NEXT_PUBLIC_SERVER=http://localhost:8080
-NEXT_PUBLIC_ZEGO_APP_ID=your_zego_app_id
-NEXT_PUBLIC_ZEGO_SERVER_SECRET=your_zego_server_secret
+NEXT_PUBLIC_API_BASE=/api
+BACKEND_URL=http://localhost:8080
 ```
 
-For production, point `NEXT_PUBLIC_SERVER` at the deployed API, for example the Render URL used during development.
+For production, point `BACKEND_URL` and `NEXT_PUBLIC_SERVER` at the deployed API, for example the Render URL used during development. Add `NEXT_PUBLIC_TURN_URL`, `NEXT_PUBLIC_TURN_USERNAME`, and `NEXT_PUBLIC_TURN_CREDENTIAL` to relay video through TURN.
 
 ### Run
 
@@ -399,9 +400,12 @@ There is no test runner configured.
 
 | Variable | Required | Purpose |
 | --- | --- | --- |
-| `NEXT_PUBLIC_SERVER` | Yes | Base URL for REST and Socket.IO. Inlined at build time. |
-| `NEXT_PUBLIC_ZEGO_APP_ID` | Yes for video | Zego application ID. |
-| `NEXT_PUBLIC_ZEGO_SERVER_SECRET` | Yes for video | Zego server secret used by the prebuilt kit token generator. |
+| `NEXT_PUBLIC_SERVER` | Yes | Backend URL for Socket.IO (and REST fallback). Inlined at build time. |
+| `NEXT_PUBLIC_API_BASE` | No | REST base path. Set to `/api` to use the same-origin Next.js proxy. |
+| `BACKEND_URL` | Yes (build) | Backend origin used by the `/api/*` rewrite. Required at build time. |
+| `NEXT_PUBLIC_TURN_URL` | No | TURN relay URL (e.g. `turn:host:3478`). Recommended in production. |
+| `NEXT_PUBLIC_TURN_USERNAME` | No | TURN username. |
+| `NEXT_PUBLIC_TURN_CREDENTIAL` | No | TURN credential. |
 
 All `NEXT_PUBLIC_*` values are embedded in the browser bundle. Do not put private server credentials in a `NEXT_PUBLIC_*` variable.
 
@@ -427,8 +431,7 @@ These reflect the current implementation:
 - `getSession()` returns `null` on any error and does not retry a refresh itself; recovery depends on the periodic refresh component.
 - The signup page's **Resend OTP** button has no click handler.
 - The login page's **Remember me** checkbox is not used.
-- The Zego server secret is exposed through `NEXT_PUBLIC_ZEGO_SERVER_SECRET`, so anyone can read it from the browser bundle.
-- `groupVideoCall.tsx` contains a hardcoded meeting ID (`69cd2b8e23714b72eaaa09a4`) and is not connected to any route; the join route uses Zego instead.
+- WebRTC calls use a full mesh: each participant uploads one stream per other participant, so quality depends on every user's uplink and a TURN relay is recommended.
 - ZIP upload checks project completion against the misspelled `"COMPLTED"` value, so completed projects are not blocked in the UI either.
 - The S3 key is extracted from the presigned URL with a substring search for `uploads/`. Because presigned URLs include query parameters, this can produce an invalid stored key.
 - The frontend enforces a 13 MB ZIP limit and `.zip` extension only; the API also accepts client-supplied size metadata.
