@@ -65,6 +65,9 @@ interface VideoTileProps {
   muted?: boolean
   className?: string
   onClick?: () => void
+  isLocal?: boolean
+  cameraOn?: boolean
+  objectFit?: "cover" | "contain"
 }
 
 const MAX_USERS = 6
@@ -84,8 +87,30 @@ const getIceServers = (): RTCIceServer[] => {
   return servers
 }
 
-const VideoTile = ({ stream, name, muted = false, className = "", onClick }: VideoTileProps) => {
+const getInitials = (name: string) => {
+  const parts = name.trim().split(/\s+/).filter(Boolean)
+  if (parts.length === 0) return "?"
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase()
+  return (parts[0][0] + parts[1][0]).toUpperCase()
+}
+
+const hasLiveVideo = (stream: MediaStream | null | undefined) => {
+  if (!stream) return false
+  return stream.getVideoTracks().some((track) => track.readyState === "live" && track.enabled)
+}
+
+const VideoTile = ({
+  stream,
+  name,
+  muted = false,
+  className = "",
+  onClick,
+  isLocal = false,
+  cameraOn,
+  objectFit = "cover",
+}: VideoTileProps) => {
   const videoRef = useRef<HTMLVideoElement | null>(null)
+  const [hasVideo, setHasVideo] = useState(false)
 
   useEffect(() => {
     if (videoRef.current) {
@@ -93,17 +118,69 @@ const VideoTile = ({ stream, name, muted = false, className = "", onClick }: Vid
     }
   }, [stream])
 
+  useEffect(() => {
+    const update = () => setHasVideo(hasLiveVideo(stream))
+    update()
+    if (!stream) return
+
+    const tracks = stream.getVideoTracks()
+    tracks.forEach((track) => {
+      track.addEventListener("mute", update)
+      track.addEventListener("unmute", update)
+      track.addEventListener("ended", update)
+    })
+    stream.addEventListener("addtrack", update)
+    stream.addEventListener("removetrack", update)
+
+    return () => {
+      tracks.forEach((track) => {
+        track.removeEventListener("mute", update)
+        track.removeEventListener("unmute", update)
+        track.removeEventListener("ended", update)
+      })
+      stream.removeEventListener("addtrack", update)
+      stream.removeEventListener("removetrack", update)
+    }
+  }, [stream])
+
+  const showVideo = isLocal ? Boolean(stream) && cameraOn !== false && hasVideo : Boolean(stream) && hasVideo
+
   return (
     <div
       onClick={onClick}
-      className={`relative overflow-hidden rounded-2xl bg-gray-900 ${className}`}
+      className={`relative overflow-hidden rounded-2xl bg-[#1f1f23] ring-1 ring-white/10 ${onClick ? "cursor-pointer" : ""} ${className}`}
+      style={{ aspectRatio: "16 / 9" }}
     >
-      <video ref={videoRef} autoPlay playsInline muted={muted} className="h-full w-full object-cover" />
-      <span className="absolute bottom-2 left-2 rounded-lg bg-black/50 px-2 py-1 text-xs text-white">
-        {name}
-      </span>
+      <video
+        ref={videoRef}
+        autoPlay
+        playsInline
+        muted={muted}
+        className={`h-full w-full ${objectFit === "contain" ? "object-contain bg-black" : "object-cover"} ${showVideo ? "opacity-100" : "opacity-0"}`}
+      />
+      {!showVideo && (
+        <div className="absolute inset-0 flex items-center justify-center bg-gradient-to-b from-[#2a2a30] to-[#17171a]">
+          <div className="flex h-16 w-16 items-center justify-center rounded-full bg-white/10 text-lg font-semibold text-white sm:h-20 sm:w-20 sm:text-xl">
+            {getInitials(name)}
+          </div>
+        </div>
+      )}
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-black/70 via-black/20 to-transparent" />
+      <div className="absolute bottom-2 left-2 right-2 flex items-center gap-2">
+        <span className="max-w-full truncate rounded-md bg-black/55 px-2 py-1 text-xs font-medium text-white backdrop-blur-sm">
+          {name}
+        </span>
+      </div>
     </div>
   )
+}
+
+const getGridLayout = (count: number) => {
+  if (count <= 1) return "grid-cols-1"
+  if (count === 2) return "grid-cols-1 sm:grid-cols-2"
+  if (count <= 4) return "grid-cols-1 sm:grid-cols-2"
+  if (count <= 6) return "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3"
+  return "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4"
 }
 
 const GroupVideoCall = () => {
@@ -122,7 +199,6 @@ const GroupVideoCall = () => {
   const [micOn, setMicOn] = useState(true)
   const [cameraOn, setCameraOn] = useState(true)
   const [sharingScreen, setSharingScreen] = useState(false)
-  const [mainId, setMainId] = useState("")
   const [now, setNow] = useState(() => Date.now())
 
   const meRef = useRef<Session | null>(null)
@@ -375,7 +451,6 @@ const GroupVideoCall = () => {
       setLocalStream(stream)
       setMicOn(true)
       setCameraOn(true)
-      setMainId(meRef.current?.id || "")
       if (meRef.current) {
         setMembers([{ id: meRef.current.id, fullname: meRef.current.fullname }])
       }
@@ -407,7 +482,6 @@ const GroupVideoCall = () => {
     setRemoteStreams({})
     setMembers([])
     setJoined(false)
-    setMainId("")
     router.push("/user/meetings")
   }
 
@@ -533,52 +607,62 @@ const GroupVideoCall = () => {
     )
   }
 
-  const activeId = members.some((member) => member.id === mainId) ? mainId : members[0]?.id
-  const mainMember = members.find((member) => member.id === activeId) || members[0]
-  const thumbs = members.filter((member) => member.id !== mainMember?.id)
   const canComplete = new Date(meeting.dateTime).getTime() <= now
+  const participantCount = joined ? Math.max(members.length, 1) : 0
+  const gridLayout = getGridLayout(participantCount)
+
+  const getStreamForMember = (memberId: string) => {
+    if (memberId === me?.id) return shareStream ?? localStream
+    return remoteStreams[memberId]
+  }
+
+  const getObjectFitForMember = (memberId: string): "cover" | "contain" => {
+    if (memberId === me?.id && shareStream) return "contain"
+    return "cover"
+  }
 
   return (
-    <div className="flex h-[calc(100vh-64px)] flex-col bg-black text-white">
-      <div className="flex items-center justify-between border-b border-white/10 px-4 py-3">
-        <div>
-          <p className="font-semibold">{meeting.title}</p>
+    <div className="flex h-[calc(100dvh-64px)] min-h-0 flex-col overflow-hidden bg-[#0f1012] text-white">
+      <div className="flex shrink-0 items-center justify-between gap-3 border-b border-white/10 bg-[#17181b] px-4 py-3">
+        <div className="min-w-0">
+          <p className="truncate font-semibold">{meeting.title}</p>
           <p className="text-xs text-white/60">
-            {members.length} / {MAX_USERS} in call
+            {joined ? `${participantCount} / ${MAX_USERS} in call` : `${meeting.participants?.length || 0} invited`}
           </p>
         </div>
 
-        {meeting.canManage && (
-          <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2">
+          {meeting.canManage && (
+            <>
+              <button
+                onClick={() => confirmMeetingAction("CANCELLED")}
+                className="rounded-lg bg-white/10 px-3 py-2 text-xs font-medium hover:bg-white/20"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={() => confirmMeetingAction("COMPLETED")}
+                disabled={!canComplete}
+                className="rounded-lg bg-white/10 px-3 py-2 text-xs font-medium hover:bg-white/20 disabled:opacity-40"
+              >
+                Complete
+              </button>
+            </>
+          )}
+          {joined && (
             <button
-              onClick={() => confirmMeetingAction("CANCELLED")}
-              className="rounded-lg bg-white/10 px-3 py-2 text-xs hover:bg-white/20"
+              onClick={leaveCall}
+              className="rounded-lg bg-red-600 px-3 py-2 text-sm font-semibold hover:bg-red-700"
             >
-              Cancel
+              Leave
             </button>
-            <button
-              onClick={() => confirmMeetingAction("COMPLETED")}
-              disabled={!canComplete}
-              className="rounded-lg bg-white/10 px-3 py-2 text-xs hover:bg-white/20 disabled:opacity-40"
-            >
-              Complete
-            </button>
-          </div>
-        )}
-
-        {joined && (
-          <button
-            onClick={leaveCall}
-            className="rounded-lg bg-red-600 px-3 py-2 text-sm font-semibold hover:bg-red-700"
-          >
-            Leave
-          </button>
-        )}
+          )}
+        </div>
       </div>
 
       {!joined ? (
         <div className="flex flex-1 items-center justify-center p-6">
-          <div className="w-full max-w-sm space-y-4 rounded-2xl bg-white/5 p-6 text-center">
+          <div className="w-full max-w-sm space-y-4 rounded-2xl bg-white/5 p-6 text-center ring-1 ring-white/10">
             <div className="flex justify-center">
               <Users className="text-white/60" size={32} />
             </div>
@@ -599,67 +683,74 @@ const GroupVideoCall = () => {
         </div>
       ) : (
         <>
-          <div className="min-h-0 flex-1 p-4">
-            {mainMember && (
-              <VideoTile
-                stream={
-                  mainMember.id === me?.id
-                    ? shareStream ?? localStream
-                    : remoteStreams[mainMember.id]
-                }
-                name={mainMember.id === me?.id ? `${mainMember.fullname} (You)` : mainMember.fullname}
-                muted={mainMember.id === me?.id}
-                className="h-full w-full"
-              />
-            )}
+          <div className="min-h-0 flex-1 overflow-auto p-2 sm:p-4">
+            <div className="mx-auto flex min-h-full w-full max-w-[1600px] items-center justify-center">
+              <div
+                className={`grid w-full gap-2 sm:gap-3 ${gridLayout}`}
+                style={{ alignContent: "center" }}
+              >
+                {(members.length > 0 ? members : me ? [{ id: me.id, fullname: me.fullname }] : []).map((member) => {
+                  const isLocal = member.id === me?.id
+                  const stream = getStreamForMember(member.id)
+                  return (
+                    <div key={member.id} className="min-h-0 min-w-0 flex items-center justify-center">
+                      <div className="w-full max-h-full" style={{ aspectRatio: "16 / 9" }}>
+                        <VideoTile
+                          stream={stream}
+                          name={isLocal ? `${member.fullname} (You)` : member.fullname}
+                          muted={isLocal}
+                          isLocal={isLocal}
+                          cameraOn={isLocal ? cameraOn : undefined}
+                          objectFit={getObjectFitForMember(member.id)}
+                          className="h-full w-full"
+                        />
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+            </div>
           </div>
 
-          <div className="flex gap-3 overflow-x-auto px-4 pb-2">
-            {thumbs.map((member) => (
-              <VideoTile
-                key={member.id}
-                stream={
-                  member.id === me?.id
-                    ? shareStream ?? localStream
-                    : remoteStreams[member.id]
-                }
-                name={member.id === me?.id ? `${member.fullname} (You)` : member.fullname}
-                muted={member.id === me?.id}
-                onClick={() => setMainId(member.id)}
-                className="aspect-video w-40 shrink-0 cursor-pointer hover:opacity-80"
-              />
-            ))}
-          </div>
+          <div className="shrink-0 border-t border-white/10 bg-[#17181b] px-4 py-3 sm:py-4">
+            <div className="mx-auto flex max-w-[1600px] items-center justify-center gap-3 sm:gap-4">
+              <button
+                onClick={toggleMic}
+                className={`rounded-full p-3 transition-colors ${micOn ? "bg-white/10 hover:bg-white/20" : "bg-red-600 hover:bg-red-700"}`}
+                aria-label={micOn ? "Mute microphone" : "Unmute microphone"}
+                title={micOn ? "Mute" : "Unmute"}
+              >
+                {micOn ? <Mic size={20} /> : <MicOff size={20} />}
+              </button>
 
-          <div className="flex items-center justify-center gap-4 border-t border-white/10 py-4">
-            <button
-              onClick={toggleMic}
-              className={`rounded-full p-3 ${micOn ? "bg-white/10 hover:bg-white/20" : "bg-red-600 hover:bg-red-700"}`}
-            >
-              {micOn ? <Mic size={20} /> : <MicOff size={20} />}
-            </button>
+              <button
+                onClick={toggleCamera}
+                disabled={sharingScreen}
+                className={`rounded-full p-3 transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${cameraOn ? "bg-white/10 hover:bg-white/20" : "bg-red-600 hover:bg-red-700"}`}
+                aria-label={cameraOn ? "Turn camera off" : "Turn camera on"}
+                title={sharingScreen ? "Stop screen share to use camera" : cameraOn ? "Turn camera off" : "Turn camera on"}
+              >
+                {cameraOn ? <Video size={20} /> : <VideoOff size={20} />}
+              </button>
 
-            <button
-              onClick={toggleCamera}
-              disabled={sharingScreen}
-              className={`rounded-full p-3 disabled:opacity-40 ${cameraOn ? "bg-white/10 hover:bg-white/20" : "bg-red-600 hover:bg-red-700"}`}
-            >
-              {cameraOn ? <Video size={20} /> : <VideoOff size={20} />}
-            </button>
+              <button
+                onClick={sharingScreen ? stopScreenShare : startScreenShare}
+                className={`rounded-full p-3 transition-colors ${sharingScreen ? "bg-green-600 hover:bg-green-700" : "bg-white/10 hover:bg-white/20"}`}
+                aria-label={sharingScreen ? "Stop screen share" : "Start screen share"}
+                title={sharingScreen ? "Stop sharing" : "Share screen"}
+              >
+                {sharingScreen ? <ScreenShareOff size={20} /> : <ScreenShare size={20} />}
+              </button>
 
-            <button
-              onClick={sharingScreen ? stopScreenShare : startScreenShare}
-              className={`rounded-full p-3 ${sharingScreen ? "bg-green-600 hover:bg-green-700" : "bg-white/10 hover:bg-white/20"}`}
-            >
-              {sharingScreen ? <ScreenShare size={20} /> : <ScreenShareOff size={20} />}
-            </button>
-
-            <button
-              onClick={leaveCall}
-              className="rounded-full bg-red-600 p-3 hover:bg-red-700"
-            >
-              <PhoneOff size={20} />
-            </button>
+              <button
+                onClick={leaveCall}
+                className="rounded-full bg-red-600 p-3 transition-colors hover:bg-red-700"
+                aria-label="Leave call"
+                title="Leave call"
+              >
+                <PhoneOff size={20} />
+              </button>
+            </div>
           </div>
         </>
       )}
